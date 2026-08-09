@@ -154,6 +154,52 @@ static int app_read(uint8_t family, uint8_t index, uint8_t *rx, size_t rx_len)
     return 0;
 }
 
+static int app_read_afe_reg(uint8_t reg, uint8_t *value)
+{
+    uint8_t tx[3] = {0x41, 0x00, reg};
+    const uint8_t max_attempts = 10;
+
+    for (uint8_t attempt = 1; attempt <= max_attempts; attempt++) {
+        uint8_t rx[2] = {0};
+        int err;
+
+        nrf_gpio_pin_write(mfio_psel(), 0);
+        k_usleep(500);
+
+        err = i2c_write_dt(&hub_i2c, tx, sizeof(tx));
+        if (err) {
+            nrf_gpio_pin_write(mfio_psel(), 1);
+            printk("AFE READ WRITE err=%d reg=%02X attempt=%u\n", err, reg, attempt);
+            return err;
+        }
+
+        k_msleep(50);
+
+        err = i2c_read_dt(&hub_i2c, rx, sizeof(rx));
+        nrf_gpio_pin_write(mfio_psel(), 1);
+        if (err) {
+            printk("AFE READ READ err=%d reg=%02X attempt=%u\n", err, reg, attempt);
+            return err;
+        }
+
+        if (rx[0] == 0x00) {
+            *value = rx[1];
+            return 0;
+        }
+
+        if (rx[0] != 0xFE) {
+            printk("AFE READ STATUS err=%02X reg=%02X attempt=%u\n",
+                   rx[0], reg, attempt);
+            return -EINVAL;
+        }
+
+        printk("AFE busy, retrying (%u/%u)\n", attempt, max_attempts);
+        k_msleep(100);
+    }
+
+    return -EBUSY;
+}
+
 static int read_bootloader_info(void)
 {
     uint8_t tx[3];
@@ -297,6 +343,7 @@ static int leave_bootloader_and_verify(void)
 {
     uint8_t tx[3] = {0x01, 0x00, 0x00};   /* exit bootloader */
     uint8_t rx[4] = {0};
+    uint8_t afe_part_id;
     int err;
 
     /* Tell the bootloader to switch to application mode */
@@ -327,16 +374,21 @@ static int leave_bootloader_and_verify(void)
         return err;
     }
 
-    printk("APP MODE still 0x08, trying explicit exit again...\n");
-    err = bl_txrx(tx, 3, rx, 1);
-    if (!err) {
-        k_msleep(20);
-        enter_app_reset_only();
-        err = app_read(0x02, 0x00, rx, 2);
-        printk("APP MODE retry = 0x%02X err=%d\n", rx[1], err);
+    printk("FW VERSION = %u.%u.%u\n", rx[1], rx[2], rx[3]);
+
+    k_msleep(250);
+    err = app_read_afe_reg(0xFF, &afe_part_id);
+    if (err) {
+        printk("MAX86141 PART_ID read failed: %d\n", err);
+        return err;
     }
 
-    printk("FW VERSION = %u.%u.%u\n", rx[1], rx[2], rx[3]);
+    printk("MAX86141 PART_ID = 0x%02X\n", afe_part_id);
+    if (afe_part_id != 0x25) {
+        printk("Unexpected MAX86141 PART_ID (expected 0x25)\n");
+        return -ENODEV;
+    }
+
     return 0;
 }
 

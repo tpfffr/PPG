@@ -4,7 +4,6 @@
 #include <zephyr/dt-bindings/adc/adc.h>
 #include <zephyr/dt-bindings/regulator/nrf5x.h>
 
-
 / {
     zephyr,user {
         /* This maps the "zephyr_user" path in your main.c to ADC channel 0 */
@@ -39,20 +38,21 @@
 &pinctrl {
     i2c1_default: i2c1_default {
         group1 {
-            psels = <NRF_PSEL(TWIM_SDA, 0, 30)>,
-                    <NRF_PSEL(TWIM_SCL, 0, 28)>;
+            psels = <NRF_PSEL(TWIM_SDA, 0, 12)>,
+                    <NRF_PSEL(TWIM_SCL, 0, 6)>;
             // bias-pull-up;
         };
     };
 
     i2c1_sleep: i2c1_sleep {
         group1 {
-            psels = <NRF_PSEL(TWIM_SDA, 0, 30)>,
-                    <NRF_PSEL(TWIM_SCL, 0, 28)>;
+            psels = <NRF_PSEL(TWIM_SDA, 0, 12)>,
+                    <NRF_PSEL(TWIM_SCL, 0, 6)>;
             low-power-enable;
         };
     };
 };
+
 
 &i2c1 {
     compatible = "nordic,nrf-twim";
@@ -68,9 +68,9 @@
         reg = <0x55>;
         status = "okay";
 
-        reset-gpios = <&gpio1 13 GPIO_ACTIVE_HIGH>;
-        mfio-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
-        int-gpios  = <&gpio0 4 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+        reset-gpios = <&gpio0 8 GPIO_ACTIVE_HIGH>;
+        mfio-gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
+        int-gpios  = <&gpio0 18 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
 
         use-max86141;
         report-period = <1>;
@@ -88,6 +88,16 @@
         min-sampling-rate = "100Hz";
         max-sampling-rate = "400Hz";
     };
+
+    mlx90632: mlx90632@3a {
+        compatible = "i2c-device";
+        reg = <0x3a>;
+        status = "okay";
+    };
+};
+
+&gpio0 {
+    /delete-property/ gpio-reserved-ranges;
 };
 
 &gpio1 {
