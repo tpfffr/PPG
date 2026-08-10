@@ -29,7 +29,7 @@
 #define MAX32664_MFIO_PIN  5   // Pin 0.3  (Multi-Function IO)
 #define PACKET_LEN 20
 #define SENSOR_RING_CAPACITY 2000
-#define MAX_FETCH_PER_PASS 1
+#define MAX_FETCH_PER_PASS 10
 #define MAX_NOTIFY_BATCHES_PER_PASS 1
 #define BACKLOG_NOTIFY_BOOST_THRESHOLD 50
 #define MAX_NOTIFY_BATCHES_PER_PASS_BOOSTED 2
@@ -391,7 +391,7 @@ static int sensor_stream_start_locked(void)
     sensor_attr_set(max32664_dev, SENSOR_CHAN_RED, SENSOR_ATTR_CONFIGURATION, &red_curr);
     sensor_attr_set(max32664_dev, SENSOR_CHAN_IR, SENSOR_ATTR_CONFIGURATION, &ir_curr);
     sensor_attr_set(max32664_dev, SENSOR_CHAN_GREEN, SENSOR_ATTR_CONFIGURATION, &green_curr);
-
+    sensor_attr_set(max32664_dev, SENSOR_CHAN_GREEN2, SENSOR_ATTR_CONFIGURATION, &green_curr);
 
     err = max32664c_set_mode_raw(max32664_dev);
     if (!err) {
@@ -543,6 +543,7 @@ int main(void) {
                     BLE_TX_THREAD_PRIORITY, 0, K_NO_WAIT);
 
     struct sensor_value green = { .val1 = 0 };
+    // struct sensor_value green2 = { .val1 = 0 };
     struct sensor_value red = { .val1 = 0 };
     struct sensor_value ir = { .val1 = 0 };
     struct sensor_value counter = { .val1 = 0 };
@@ -566,6 +567,7 @@ int main(void) {
             err = sensor_sample_fetch(max32664_dev);
             if (!err) {
                 sensor_channel_get(max32664_dev, SENSOR_CHAN_GREEN, &green);
+                // sensor_channel_get(max32664_dev, SENSOR_CHAN_GREEN2, &green2);
                 sensor_channel_get(max32664_dev, SENSOR_CHAN_MAX32664C_SAMPLE_COUNTER, &counter);
                 sensor_channel_get(max32664_dev, SENSOR_CHAN_RED, &red);
                 sensor_channel_get(max32664_dev, SENSOR_CHAN_IR, &ir);
@@ -580,6 +582,7 @@ int main(void) {
 
             uint32_t counter_value = (uint32_t)counter.val1;
             uint32_t green_value   = (uint32_t)green.val1;
+            // uint32_t green_value  = (uint32_t)green2.val1;
             uint32_t red_value     = (uint32_t)red.val1;
             uint32_t ir_value      = (uint32_t)ir.val1;
 
