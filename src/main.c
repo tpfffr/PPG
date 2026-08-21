@@ -299,8 +299,8 @@ static int sensor_stream_start_locked(void)
 {
     int err;
     struct sensor_value red_curr = { .val1 = 0 };
-    struct sensor_value ir_curr = { .val1 = 0 };
-    struct sensor_value green_curr = { .val1 = 5 };
+    struct sensor_value ir_curr = { .val1 = 5 };
+    struct sensor_value green_curr = { .val1 = 0 };
 
     if (sensor_streaming) {
         return 0;
@@ -461,6 +461,8 @@ int main(void) {
                     BLE_TX_THREAD_PRIORITY, 0, K_NO_WAIT);
 
     struct sensor_value green;
+    // struct sensor_value red;
+    struct sensor_value ir;
     struct sensor_value counter;
     // static int low_batt_count = 0;
     uint32_t battery_mv = 0;
@@ -500,6 +502,7 @@ int main(void) {
         // }
 
         for (size_t i = 0; i < MAX_FETCH_PER_PASS; i++) {
+
             struct sensor_packet packet;
             int err;
             // size_t ring_used_now;
@@ -511,9 +514,9 @@ int main(void) {
 
             err = sensor_sample_fetch(max32664_dev);
             if (!err) {
-                sensor_channel_get(max32664_dev, SENSOR_CHAN_GREEN, &green);
+                // sensor_channel_get(max32664_dev, SENSOR_CHAN_GREEN, &green);
                 // sensor_channel_get(max32664_dev, SENSOR_CHAN_RED, &red);
-                // sensor_channel_get(max32664_dev, SENSOR_CHAN_IR, &ir);
+                sensor_channel_get(max32664_dev, SENSOR_CHAN_IR, &ir);
                 sensor_channel_get(max32664_dev, SENSOR_CHAN_MAX32664C_SAMPLE_COUNTER, &counter);
             }
             k_mutex_unlock(&session_lock);
@@ -525,9 +528,9 @@ int main(void) {
 
             packet.timestamp = (uint32_t)counter.val1;
             // packet.timestamp = (uint32_t)(k_uptime_get() - session_start_ms);
-            packet.ecg = green.val1;
+            packet.ecg = (uint32_t)(k_uptime_get());
             // packet.resp = red.val1;
-            packet.resp = read_battery_mv(); //battery_mv;
+            packet.resp = i; //read_battery_mv(); //battery_mv;
             // packet.ir = ir.val1;
 
             sample_ring_push(&packet);
