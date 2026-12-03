@@ -68,11 +68,7 @@
 // }
 
 /* Structure for BLE data transmission */
-struct __packed sensor_packet {
-    uint32_t timestamp;
-    uint32_t ecg;   // GREEN LED Data
-    uint32_t resp;  // Battery Data
-};
+#include "sensor_packet.h"
 
 struct sensor_ring_buffer {
     struct sensor_packet packets[SENSOR_RING_CAPACITY];
@@ -269,14 +265,19 @@ static void ble_tx_thread(void *arg1, void *arg2, void *arg3)
         }
 
         for (size_t i = 0; i < notify_budget; i++) {
-            size_t batch_count = sample_ring_peek_batch(notify_batch, PACKET_LEN);
+            size_t capacity = MIN(PACKET_LEN,
+                                  ble_max_payload() / sizeof(notify_batch[0]));
+            if (capacity == 0) {
+                break;
+            }
+            size_t batch_count = sample_ring_peek_batch(notify_batch, capacity);
             int err;
 
             if (!ble_is_ready()) {
                 break;
             }
 
-            if (batch_count < PACKET_LEN) {
+            if (batch_count < capacity) {
                 break;
             }
 
@@ -298,9 +299,9 @@ static void ble_tx_thread(void *arg1, void *arg2, void *arg3)
 static int sensor_stream_start_locked(void)
 {
     int err;
-    struct sensor_value red_curr = { .val1 = 0 };
+    struct sensor_value red_curr = { .val1 = 5 };
     struct sensor_value ir_curr = { .val1 = 5 };
-    struct sensor_value green_curr = { .val1 = 0 };
+    struct sensor_value green_curr = { .val1 = 5 };
 
     if (sensor_streaming) {
         return 0;
@@ -310,9 +311,18 @@ static int sensor_stream_start_locked(void)
     gpio_pin_configure(gpio0_dev, MAX32664_MFIO_PIN, GPIO_OUTPUT_HIGH);
     k_msleep(20);
 
-    sensor_attr_set(max32664_dev, SENSOR_CHAN_RED, SENSOR_ATTR_CONFIGURATION, &red_curr);
-    sensor_attr_set(max32664_dev, SENSOR_CHAN_IR, SENSOR_ATTR_CONFIGURATION, &ir_curr);
-    sensor_attr_set(max32664_dev, SENSOR_CHAN_GREEN, SENSOR_ATTR_CONFIGURATION, &green_curr);
+    err = sensor_attr_set(max32664_dev, SENSOR_CHAN_RED, SENSOR_ATTR_CONFIGURATION, &red_curr);
+    if (err) {
+        return err;
+    }
+    err = sensor_attr_set(max32664_dev, SENSOR_CHAN_IR, SENSOR_ATTR_CONFIGURATION, &ir_curr);
+    if (err) {
+        return err;
+    }
+    err = sensor_attr_set(max32664_dev, SENSOR_CHAN_GREEN, SENSOR_ATTR_CONFIGURATION, &green_curr);
+    if (err) {
+        return err;
+    }
 
 
     err = max32664c_set_mode_raw(max32664_dev);
@@ -460,9 +470,7 @@ int main(void) {
                     ble_tx_thread, NULL, NULL, NULL,
                     BLE_TX_THREAD_PRIORITY, 0, K_NO_WAIT);
 
-    struct sensor_value green;
-    // struct sensor_value red;
-    struct sensor_value ir;
+    struct sensor_value green, red, ir;
     struct sensor_value counter;
     // static int low_batt_count = 0;
     uint32_t battery_mv = 0;
@@ -502,7 +510,6 @@ int main(void) {
         // }
 
         for (size_t i = 0; i < MAX_FETCH_PER_PASS; i++) {
-
             struct sensor_packet packet;
             int err;
             // size_t ring_used_now;
@@ -514,10 +521,16 @@ int main(void) {
 
             err = sensor_sample_fetch(max32664_dev);
             if (!err) {
-                // sensor_channel_get(max32664_dev, SENSOR_CHAN_GREEN, &green);
-                // sensor_channel_get(max32664_dev, SENSOR_CHAN_RED, &red);
-                sensor_channel_get(max32664_dev, SENSOR_CHAN_IR, &ir);
-                sensor_channel_get(max32664_dev, SENSOR_CHAN_MAX32664C_SAMPLE_COUNTER, &counter);
+                err = sensor_channel_get(max32664_dev, SENSOR_CHAN_GREEN, &green);
+            }
+            if (!err) {
+                err = sensor_channel_get(max32664_dev, SENSOR_CHAN_RED, &red);
+            }
+            if (!err) {
+                err = sensor_channel_get(max32664_dev, SENSOR_CHAN_IR, &ir);
+            }
+            if (!err) {
+                err = sensor_channel_get(max32664_dev, SENSOR_CHAN_MAX32664C_SAMPLE_COUNTER, &counter);
             }
             k_mutex_unlock(&session_lock);
 
@@ -526,12 +539,9 @@ int main(void) {
                 break;
             }
 
-            packet.timestamp = (uint32_t)counter.val1;
-            // packet.timestamp = (uint32_t)(k_uptime_get() - session_start_ms);
-            packet.ecg = (uint32_t)(k_uptime_get());
-            // packet.resp = red.val1;
-            packet.resp = i; //read_battery_mv(); //battery_mv;
-            // packet.ir = ir.val1;
+            pack_sensor_packet(&packet, (uint32_t)counter.val1,
+                               (uint32_t)green.val1, (uint32_t)red.val1,
+                               (uint32_t)ir.val1, encode_battery(read_battery_mv()));
 
             sample_ring_push(&packet);
 

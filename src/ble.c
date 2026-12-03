@@ -316,6 +316,11 @@ int ble_send_sensor_data(const void *data, uint16_t len) {
 	}
 }
 
+uint16_t ble_max_payload(void)
+{
+    return ble_is_ready() ? bt_gatt_get_mtu(current_conn) - 3 : 0;
+}
+
 bool ble_is_ready(void) {
     return (current_conn != NULL && notify_enabled);
 }

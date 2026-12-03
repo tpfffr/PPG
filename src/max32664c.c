@@ -355,17 +355,14 @@ int max32664c_set_mode_raw(const struct device *dev)
 	printk("-> RAW Mode Check 7: Dumping AFE config after setup...\n");
 
 
-	/* --- INJECT THIS NEW BLOCK --- */
-	printk("-> RAW Mode Check 6.5: Programming AFE LED Sequence...\n");
-	/* Tell AFE: Time Slot 1 = LED1 (Green), Time Slot 2 = LED2 (IR) */
-	tx[0] = 0x40; tx[1] = 0x00; tx[2] = 0x20; tx[3] = 0x21;
-	max32664c_i2c_transmit(dev, tx, 4, &rx, 1, 2);
-	/* Tell AFE: Time Slot 3 = LED1 (Green), Time Slot 4 = LED2 (IR) */
-	tx[0] = 0x40; tx[1] = 0x00; tx[2] = 0x21; tx[3] = 0x03;
-	max32664c_i2c_transmit(dev, tx, 4, &rx, 1, 2);
-
-	// tx[0] = 0x40; tx[1] = 0x00; tx[2] = 0x22; tx[3] = 0x00;
-	// max32664c_i2c_transmit(dev, tx, 4, &rx, 1, 2);
+    /* LED1/LED2/LED3 in slots 1/2/3; explicitly disable unused slots. */
+    const uint8_t sequence[] = {0x21, 0x03, 0x00};
+    for (size_t i = 0; i < sizeof(sequence); ++i) {
+        err = max32664c_afe_write_reg(dev, 0x20 + i, sequence[i]);
+        if (err) {
+            return err;
+        }
+    }
 
 	max32664c_dump_afe_config(dev);
     /* ----------------------------- */
@@ -791,11 +788,11 @@ static int max32664c_channel_get(const struct device *dev, enum sensor_channel c
 		break;
 	}
 	case SENSOR_CHAN_RED: {
-		val->val1 = data->raw.PPG2;
+		val->val1 = data->raw.PPG6;
 		break;
 	}
 	case SENSOR_CHAN_IR: {
-		val->val1 = data->raw.PPG4;
+		val->val1 = data->raw.PPG5;
 		break;
 	}
 

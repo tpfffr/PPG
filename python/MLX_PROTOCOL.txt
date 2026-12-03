@@ -1,0 +1,33 @@
+PPG MLX-compatible BLE stream
+
+Based on PPG commit bec393a. Each sample is 12 bytes, little-endian.
+Bit offsets within the 96-bit sample:
+  0..18   GREEN (19-bit ADC)
+ 19..37   RED (19-bit ADC)
+ 38..56   IR (19-bit ADC)
+ 57..68   Object temperature: always zero, unavailable
+ 69..80   Ambient temperature: always zero, unavailable
+ 81..84   Battery: 3000 mV + code * 100 mV (codes 0..13)
+ 85..95   Sample counter modulo 2048
+
+Temperature fields are placeholders, not actual 20-degree readings.
+The old timestamp/ecg/resp decoder is incompatible; use the MLX layout.
+Notifications contain complete samples, up to 20, limited by ATT MTU.
+Counter differences must be computed modulo 2048; a new session may reset
+its origin. Counter gaps identify missing samples, subject to wrap ambiguity.
+
+Decode captured notification hex:
+  python3 python/decode_mlx.py HEX_BYTES
+Run host packet validation:
+  python3 -m unittest discover -s tests
+
+Hub raw mapping follows the MAX32664C guide Table 6 and PPG_MLX:
+PPG1 = GREEN, PPG5 = IR, PPG6 = RED. All six 24-bit slots are parsed
+and masked to 19 bits; the existing counter-enabled 19-byte frame is kept.
+https://www.analog.com/media/en/technical-documentation/user-guides/measuring-spo2-and-heart-rate-using-max32664c.pdf
+
+Before declaring live validation complete, capture each LED independently
+and confirm its slot responds, then capture all three together. Check
+counter continuity, reconnect recovery, and zero temperature fields.
+No Nordic USB device was available during implementation; hardware mapping
+and live signal reception have not been verified on this board.

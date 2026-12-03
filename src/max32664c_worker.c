@@ -107,8 +107,8 @@ static void max32664c_parse_raw_at_offset(const struct device *dev, uint8_t *buf
 	report.PPG2 = (((uint32_t)buf_ptr[4] << 16) | ((uint32_t)buf_ptr[5] << 8) | buf_ptr[6]) & 0x07FFFF;
 	report.PPG3 = (((uint32_t)buf_ptr[7] << 16) | ((uint32_t)buf_ptr[8] << 8) | buf_ptr[9]) & 0x07FFFF;
 	report.PPG4 = (((uint32_t)buf_ptr[10] << 16) | ((uint32_t)buf_ptr[11] << 8) | buf_ptr[12]) & 0x07FFFF;
-    report.PPG5 = 0;
-    report.PPG6 = 0;
+    report.PPG5 = (((uint32_t)buf_ptr[13] << 16) | ((uint32_t)buf_ptr[14] << 8) | buf_ptr[15]) & 0x07FFFF;
+    report.PPG6 = (((uint32_t)buf_ptr[16] << 16) | ((uint32_t)buf_ptr[17] << 8) | buf_ptr[18]) & 0x07FFFF;
 
 	max32664c_push_to_queue(&data->raw_report_queue, &report);
 }
@@ -348,10 +348,10 @@ void max32664c_worker(const struct device *dev)
 		case MAX32664C_OP_MODE_RAW: {
 			uint8_t hub_sample_size = 19;
 
-			max32664c_i2c_transmit(dev, tx, 2, data->max32664_i2c_buffer,
+			int read_err = max32664c_i2c_transmit(dev, tx, 2, data->max32664_i2c_buffer,
 								(fifo * hub_sample_size) + 1, 10);
 
-			if (data->max32664_i2c_buffer[0] == 0) {
+			if (!read_err && data->max32664_i2c_buffer[0] == 0) {
 			for (int i = 0; i < fifo; i++) {
 					uint8_t *sample = &data->max32664_i2c_buffer[1 + (i * hub_sample_size)];
 					max32664c_parse_raw_at_offset(dev, sample);
