@@ -2,22 +2,22 @@
 
 set -euo pipefail
 
-PEER_NAME="ADS1292"
+PEER_NAME="PPG_e785f6"
 IMAGE_PATH="build/PPG/zephyr/zephyr.signed.bin"
-WAIT_SECONDS=30
+WAIT_ATTEMPTS=60
 SKIP_CONFIRM=0
 
 usage() {
     cat <<'EOF'
 Usage:
-  ble_ota_update.sh [--peer NAME] [--image PATH] [--wait SECONDS] [--skip-confirm]
+  ble_ota_update.sh [--peer NAME] [--image PATH] [--wait ATTEMPTS] [--skip-confirm]
 
 Options:
-  --peer NAME         BLE peer name for mcumgr. Default: ADS1292
+  --peer NAME         BLE peer name for mcumgr. Default: PPG_e785f6
   --image PATH        Signed application image to upload.
                       Default: build/PPG/zephyr/zephyr.signed.bin
-  --wait SECONDS      Max seconds to wait after reset for the device to come back.
-                      Default: 30
+  --wait ATTEMPTS      Reconnect attempts after reset (each command can take 10 seconds).
+                      Default: 60
   --skip-confirm      Leave the new image unconfirmed after reboot.
   -h, --help          Show this help.
 
@@ -25,22 +25,25 @@ Environment:
   MCUMGR_BIN          Override mcumgr executable path. Default: mcumgr
 
 Example:
-  ./scripts/ble_ota_update.sh --peer ADS1292 --image build/PPG/zephyr/zephyr.signed.bin
+  ./scripts/ble_ota_update.sh --peer PPG_e785f6 --image build/PPG/zephyr/zephyr.signed.bin
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --peer)
+            [[ $# -ge 2 && -n "$2" ]] || { echo "--peer requires a name" >&2; exit 1; }
             PEER_NAME="$2"
             shift 2
             ;;
         --image)
+            [[ $# -ge 2 && -n "$2" ]] || { echo "--image requires a path" >&2; exit 1; }
             IMAGE_PATH="$2"
             shift 2
             ;;
         --wait)
-            WAIT_SECONDS="$2"
+            [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "--wait requires a positive integer" >&2; exit 1; }
+            WAIT_ATTEMPTS="$2"
             shift 2
             ;;
         --skip-confirm)
@@ -61,6 +64,10 @@ done
 
 MCUMGR_BIN="${MCUMGR_BIN:-mcumgr}"
 CONNSTRING="peer_name=${PEER_NAME}"
+command -v "${MCUMGR_BIN}" >/dev/null 2>&1 || {
+    echo "mcumgr executable not found: ${MCUMGR_BIN}" >&2
+    exit 1
+}
 
 if [[ ! -f "${IMAGE_PATH}" ]]; then
     echo "Image not found: ${IMAGE_PATH}" >&2
@@ -100,6 +107,14 @@ extract_active_hash() {
     '
 }
 
+extract_confirmed_active_hash() {
+    awk '
+        $1 == "image=0" && $2 ~ /^slot=/ { flags=""; next }
+        $1 == "flags:" { flags=substr($0, index($0, ":") + 1) }
+        $1 == "hash:" && flags ~ /active/ && flags ~ /confirmed/ { print $2; exit }
+    '
+}
+
 echo "Using mcumgr: ${MCUMGR_BIN}"
 echo "Peer name: ${PEER_NAME}"
 echo "Image: ${IMAGE_PATH}"
@@ -135,11 +150,11 @@ run_mcumgr reset
 echo
 echo "Waiting for device to come back..."
 active_hash=""
-for ((i = 1; i <= WAIT_SECONDS; i++)); do
+for ((i = 1; i <= WAIT_ATTEMPTS; i++)); do
     if list_output="$(get_image_list 2>/dev/null)"; then
         active_hash="$(printf '%s\n' "${list_output}" | extract_active_hash)"
         if [[ -n "${active_hash}" ]]; then
-            echo "Device is back after ${i}s."
+            echo "Device is back on reconnect attempt ${i}."
             break
         fi
     fi
@@ -168,7 +183,13 @@ if [[ "${SKIP_CONFIRM}" -eq 0 ]]; then
 
     echo
     echo "Final image state:"
-    get_image_list
+    final_list="$(get_image_list)"
+    printf '%s\n' "${final_list}"
+    confirmed_hash="$(printf '%s\n' "${final_list}" | extract_confirmed_active_hash)"
+    if [[ "${confirmed_hash}" != "${slot1_hash}" ]]; then
+        echo "Confirmation failed: uploaded image is not active and confirmed." >&2
+        exit 1
+    fi
 else
     echo
     echo "Skipping confirmation as requested."

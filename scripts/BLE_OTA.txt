@@ -1,0 +1,80 @@
+PPG application updates over BLE
+
+This updates the nRF52840 application, not the MAX32664 sensor-hub firmware.
+
+Build
+-----
+Use an nRF Connect SDK v3.2.1 terminal with its toolchain environment loaded:
+  west build -b nrf52840dk/nrf52840 --sysbuild -d build .
+
+Increment CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION in prj.conf for each release. Keep pm_static.yml
+unchanged for already-installed devices: MCUboot occupies 0x00000..0x0bfff,
+primary slot 0x0c000..0x85fff, secondary slot 0x86000..0xfffff.
+Both slots are 488 KiB; the application starts at 0x0c200 after its header.
+The build checks image capacity, including MCUboot's swap/trailer overhead.
+
+Initial wired installation (once)
+--------------------------------
+The old firmware has no update service or MCUboot. Connect its SWD programmer
+and flash the complete sysbuild output (MCUboot plus signed application):
+  west flash -d build
+The combined image is build/merged.hex. Do not install only the application
+at address zero. Existing firmware is replaced by this initial installation.
+
+Verify the device advertises as PPG_e785f6 and read/confirm its factory image:
+  mcumgr --conntype ble --connstring peer_name=PPG_e785f6 image list
+  mcumgr --conntype ble --connstring peer_name=PPG_e785f6 image confirm
+
+Subsequent wireless updates
+---------------------------
+Disconnect the PPG viewer first (one BLE connection is supported). From the
+repository root, upload the SIGNED application binary, not merged.hex:
+  bash scripts/ble_ota_update.sh
+
+The defaults are PPG_e785f6 and build/PPG/zephyr/zephyr.signed.bin.
+Override them with --peer NAME and --image PATH. MCUMGR_BIN selects the CLI.
+The script uploads to slot 1, marks it for a test boot, resets the board,
+checks that the uploaded hash is active, then confirms and verifies it.
+--wait N sets reconnect attempts; each attempt can take the mcumgr timeout
+plus a one-second pause. --skip-confirm leaves the test image unconfirmed.
+
+The app does not self-confirm. If a test image is not confirmed, resetting
+or power-cycling again reverts to the previous image. Confirmation makes
+the update permanent. The default script confirms BLE reachability and
+image identity, not PPG signal quality. For a signal-quality check, use
+--skip-confirm, test the stream, and issue image confirm manually afterward.
+
+The SMP service UUID is 8d53dc1d-1db7-4cd3-868b-8a527460aa84. It is included
+in the scan response. PPG acquisition starts when the viewer subscribes to
+NUS notifications (or explicitly sends session-start), not on OTA connections.
+The existing MLX-compatible PPG packet format is unchanged.
+
+Signing and access
+------------------
+The default build uses the SDK's ECDSA-P256 DEVELOPMENT key and an unpaired
+SMP service, consistent with the current unpaired PPG prototype. This is
+not a private production signing key or authenticated update access.
+To use a private key, generate it outside the repository and pass
+-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=/absolute/path/to/key.pem during the
+initial sysbuild configure. Use the same key for every subsequent update.
+Changing the bootloader's trusted key requires a wired bootloader reinstall.
+
+Validation
+----------
+Host tests: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests
+The script tests cover successful update, skipped confirmation, wrong active
+image, failed confirmation, upload failure, and invalid arguments.
+On hardware, validate initial boot, normal PPG subscription, an OTA update,
+an interrupted upload, and unconfirmed-image rollback before relying on OTA.
+
+Validation status (2026-12-03): NOT FULLY VALIDATED
+------------------------------------------------
+Firmware and MCUboot builds pass; image signature verification and all eight
+host tests pass. Initial wired erase, programming, and flash verification
+succeeded, and the target was restarted.
+However, the device was not visible over BLE and the MCUmgr connection timed
+out. A later SWD diagnostic attempt also failed to connect. J-Link reported
+VTref around 1.53 V; the cause of the runtime/connectivity failure is unresolved.
+Successful flashing does not establish successful application boot.
+BLE OTA upload, test boot, confirmation, rollback, and PPG streaming with this
+OTA-enabled version have NOT been validated on hardware.

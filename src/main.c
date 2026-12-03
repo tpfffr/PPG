@@ -143,27 +143,10 @@ uint32_t read_battery_mv(void) {
 }
 
 void on_ble_connect(struct bt_conn *conn, uint8_t err) {
-    int start_err = 0;
-
     ARG_UNUSED(conn);
     event_log_add(EVENT_LOG_BLE_CONNECTED, err);
-    event_log_dump();
-
-    max32664c_reset_hub(max32664_dev);
-    max32664c_reset_sample_counter_state();
-    // sample_ring_clear();
-    k_msleep(20);
-    err = max32664c_set_mode_raw(max32664_dev);
-
-    if (!err && !atomic_get(&session_active)) {
-        start_err = measurement_session_start();
-    }
-
-    printk("Application BLE connected err=%u session_active=%ld\n",
-           err, (long)atomic_get(&session_active));
-    if (start_err) {
-        printk("Auto-start session failed err=%d\n", start_err);
-    }
+    printk("Application BLE connected err=%u\n", err);
+    /* SMP update connections must not start sensor acquisition. */
 }
 
 void on_ble_disconnect(struct bt_conn *conn, uint8_t reason)
@@ -307,6 +290,12 @@ static int sensor_stream_start_locked(void)
         return 0;
     }
 
+    err = max32664c_reset_hub(max32664_dev);
+    if (err) {
+        return err;
+    }
+    max32664c_reset_sample_counter_state();
+    sample_ring_clear();
     gpio_pin_configure(gpio1_dev, MAX32664_RSTN_PIN, GPIO_OUTPUT_HIGH);
     gpio_pin_configure(gpio0_dev, MAX32664_MFIO_PIN, GPIO_OUTPUT_HIGH);
     k_msleep(20);
@@ -481,6 +470,15 @@ int main(void) {
     battery_mv = read_battery_mv();
 
     while (1) {
+        /* The NUS CCC callback requests auto-start; run I2C work outside BT RX. */
+        if (k_sem_take(&ble_ready_sem, K_NO_WAIT) == 0 && ble_is_ready() &&
+            !atomic_get(&session_active)) {
+            int start_err = measurement_session_start();
+            if (start_err) {
+                printk("PPG subscription start failed err=%d\n", start_err);
+            }
+        }
+
 
         // if (k_uptime_get() - now >= 120000) {
 

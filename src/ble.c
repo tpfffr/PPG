@@ -38,6 +38,12 @@ static const struct bt_data adv_data[] = {
 		(sizeof(CONFIG_BT_DEVICE_NAME) - 1)),
 };
 
+/* Keep the legacy advertisement under 31 bytes; advertise SMP in scan response. */
+static const struct bt_data scan_data[] = {
+    BT_DATA_BYTES(BT_DATA_UUID128_ALL,
+                  BT_UUID_128_ENCODE(0x8d53dc1d, 0x1db7, 0x4cd3, 0x868b, 0x8a527460aa84)),
+};
+
 extern struct k_mutex session_lock;
 extern const struct device *max32664_dev;
 extern const struct i2c_dt_spec max32664_i2c_spec;
@@ -181,7 +187,8 @@ static void start_connectable_advertiser(struct k_work *work)
 			return;
 		}
 
-		err = bt_le_ext_adv_set_data(info->adv, adv_data, ARRAY_SIZE(adv_data), NULL, 0);
+		err = bt_le_ext_adv_set_data(info->adv, adv_data, ARRAY_SIZE(adv_data),
+                                      scan_data, ARRAY_SIZE(scan_data));
 		if (err) {
 			printk("Failed to set adv data (err %d)\n", err);
 			return;
